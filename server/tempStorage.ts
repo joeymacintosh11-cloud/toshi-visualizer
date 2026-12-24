@@ -13,6 +13,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // server/ lives at the project root, so one level up is the project root.
 const PROJECT_ROOT = join(__dirname, '..');
 
+/** Gitignored folder for proprietary files that must never be committed or built into dist/. */
+export const LOCAL_ASSETS_DIR = join(PROJECT_ROOT, 'local-assets');
 export const TEMP_ROOT = join(PROJECT_ROOT, 'temp');
 export const SOURCES_DIR = join(TEMP_ROOT, 'sources');
 export const PROXIES_DIR = join(TEMP_ROOT, 'proxies');

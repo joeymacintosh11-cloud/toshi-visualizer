@@ -31,3 +31,16 @@ temp/
 *.njsproj
 *.sln
 *.sw?
+
+# Proprietary audio — this repo is public. The producer tag lives in
+# local-assets/ (served only by the local dev backend, never built into dist/).
+local-assets/
+public/audio/
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.aif
+*.aiff

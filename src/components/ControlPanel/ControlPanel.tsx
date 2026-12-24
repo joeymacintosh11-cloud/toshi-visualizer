@@ -1,4 +1,5 @@
 import { UploadSection } from './UploadSection';
+import { ProducerTagSection } from './ProducerTagSection';
 import { BeatInfoSection } from './BeatInfoSection';
 import { BackgroundSection } from './BackgroundSection';
 import { AudioResponseSection } from './AudioResponseSection';
@@ -16,6 +17,7 @@ export function ControlPanel() {
         <span className="control-panel__brand-sub">Visualizer Generator</span>
       </div>
       <UploadSection />
+      <ProducerTagSection />
       <BeatInfoSection />
       <BackgroundSection />
       <PresetPanel />

@@ -6,6 +6,7 @@ import type { Plugin } from 'vite';
 import express from 'express';
 import { proxyRouter } from './proxyApi.js';
 import { exportRouter } from './exportApi.js';
+import { producerTagRouter } from './producerTagApi.js';
 import { PROXIES_DIR } from './tempStorage.js';
 
 export function nativeProxyBackendPlugin(): Plugin {
@@ -15,6 +16,7 @@ export function nativeProxyBackendPlugin(): Plugin {
       const app = express();
       app.use('/api', proxyRouter);
       app.use('/api', exportRouter);
+      app.use('/api', producerTagRouter);
       server.middlewares.use(app);
       // Serves generated proxy files (and lets the frontend simply <video src="/temp/proxies/...">).
       // Express's static handler is typed against Express's Request/Response,

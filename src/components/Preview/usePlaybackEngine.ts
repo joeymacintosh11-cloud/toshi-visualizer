@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToshiStore } from '../../state/store';
 import { LiveAudioAnalyzer } from '../../audio/audioAnalyzer';
+import { resolveTagPlan } from '../../audio/producerTag';
+import { ProducerTagPlayer, type TagPlayback } from '../../audio/producerTagPlayer';
 import { VisualizerEngine } from '../../renderer/canvasRenderer';
 import type { BackgroundDrawSource } from '../../renderer/backgroundRenderer';
 import { resolveBackgroundTime } from '../../renderer/backgroundTiming';
@@ -14,6 +16,14 @@ const BG_DRIFT_CORRECTION_SEC = 0.15;
 const TIME_UI_UPDATE_INTERVAL_SEC = 0.1;
 
 const SILENT_FRAME: AudioFrameData = { bass: 0, mid: 0, high: 0, transient: 0 };
+
+/** The tag layer for the current beat, tag and settings, or null when it shouldn't be heard. */
+function getTagPlayback(): TagPlayback | null {
+  const { producerTag, producerTagSettings, audio } = useToshiStore.getState();
+  if (!producerTag || !audio) return null;
+  const plan = resolveTagPlan(producerTagSettings, producerTag, audio.durationSec);
+  return plan && { buffer: producerTag.buffer, plan };
+}
 
 /**
  * Owns the live preview's canvas render loop, audio playback/analysis, and
@@ -32,6 +42,7 @@ export function usePlaybackEngine() {
   const audioElRef = useRef<HTMLAudioElement>(null);
   const videoElRef = useRef<HTMLVideoElement>(null);
   const analyzerRef = useRef<LiveAudioAnalyzer | null>(null);
+  const tagPlayerRef = useRef<ProducerTagPlayer | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastTimeUiUpdateRef = useRef(0);
   const boundVideoUrlRef = useRef<string | null>(null);
@@ -112,6 +123,22 @@ export function usePlaybackEngine() {
       el.playbackRate = s.backgroundSettings.playbackSpeed;
     });
     return unsubscribe;
+  }, []);
+
+  // Apply producer tag changes to a beat that's already playing.
+  useEffect(() => {
+    return useToshiStore.subscribe((s, prev) => {
+      if (s.producerTag === prev.producerTag && s.producerTagSettings === prev.producerTagSettings) return;
+      const { volume, ...timing } = s.producerTagSettings;
+      const { volume: prevVolume, ...prevTiming } = prev.producerTagSettings;
+      const onlyVolumeChanged =
+        s.producerTag === prev.producerTag &&
+        volume > 0 &&
+        prevVolume > 0 &&
+        JSON.stringify(timing) === JSON.stringify(prevTiming);
+      if (onlyVolumeChanged) tagPlayerRef.current?.updateGain();
+      else tagPlayerRef.current?.sync();
+    });
   }, []);
 
   // Main render loop: runs continuously while mounted so the canvas always
@@ -200,6 +227,7 @@ export function usePlaybackEngine() {
 
     if (!analyzerRef.current) {
       analyzerRef.current = new LiveAudioAnalyzer(audioEl);
+      tagPlayerRef.current = new ProducerTagPlayer(analyzerRef.current.output, audioEl, getTagPlayback);
     }
     await analyzerRef.current.resume();
 
@@ -238,6 +266,7 @@ export function usePlaybackEngine() {
 
   useEffect(() => {
     return () => {
+      tagPlayerRef.current?.dispose();
       analyzerRef.current?.dispose();
     };
   }, []);

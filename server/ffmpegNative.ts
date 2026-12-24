@@ -57,6 +57,24 @@ export function spawnCapture(command: string, args: string[], timeoutMs = 15_000
   });
 }
 
+/** Sample rate and channel count of a file's first audio stream, or null if it can't be read. */
+export async function probeAudioFormat(
+  ffprobe: string,
+  path: string,
+): Promise<{ sampleRate: number; channels: number } | null> {
+  const result = await spawnCapture(ffprobe, [
+    '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=sample_rate,channels', '-of', 'json', path,
+  ]);
+  try {
+    const stream = JSON.parse(result.stdout).streams[0];
+    const sampleRate = Number(stream.sample_rate);
+    const channels = Number(stream.channels);
+    return sampleRate > 0 && channels > 0 ? { sampleRate, channels } : null;
+  } catch {
+    return null;
+  }
+}
+
 let cachedFFmpegCommand: string | null = null;
 let cachedFFprobeCommand: string | null = null;
 

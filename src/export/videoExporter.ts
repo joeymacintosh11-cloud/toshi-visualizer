@@ -6,6 +6,8 @@ import type {
   ExportSettings,
 } from '../types/visualizer';
 import type { AudioFileInfo, BackgroundFileInfo } from '../state/store';
+import { mixCeiling, resolveTagPlan, samplePeak, type ProducerTagSettings } from '../audio/producerTag';
+import type { ProducerTagInfo } from '../audio/producerTagLoader';
 import { analyzeAudioBufferDeterministic } from '../audio/audioAnalyzer';
 import { VisualizerEngine } from '../renderer/canvasRenderer';
 import type { BackgroundDrawSource } from '../renderer/backgroundRenderer';
@@ -21,6 +23,8 @@ export interface ExportParams {
   effects: EffectSettings;
   exportSettings: ExportSettings;
   logoImage: HTMLImageElement | null;
+  producerTag: ProducerTagInfo | null;
+  producerTagSettings: ProducerTagSettings;
   onProgress: (progress: ExportProgress) => void;
   /** Aborts the export at the next safe checkpoint (frame boundary / between backend calls). */
   signal?: AbortSignal;
@@ -173,6 +177,8 @@ export async function exportVisualizerVideo(params: ExportParams): Promise<Expor
     effects,
     exportSettings,
     logoImage,
+    producerTag,
+    producerTagSettings,
     onProgress,
     signal,
   } = params;
@@ -253,12 +259,17 @@ export async function exportVisualizerVideo(params: ExportParams): Promise<Expor
     onProgress({ stage: 'preparing-render', currentFrame: 0, totalFrames, message: 'Preparing render…' });
 
     const filename = buildExportFilename(beatInfo.title);
+    // The tag travels as its own file and is mixed in once, by ffmpeg, at the
+    // mux step. The beat is always uploaded exactly as the user supplied it.
+    const tagPlan = producerTag && resolveTagPlan(producerTagSettings, producerTag, audioBuffer.duration);
+    const tagMix = tagPlan ? { ...tagPlan, ceiling: mixCeiling(samplePeak(audioBuffer)) } : undefined;
     const startForm = new FormData();
     startForm.append(
       'config',
-      JSON.stringify({ width, height, fps, crf: quality.crf, preset: quality.preset, audioBitrate: quality.audioBitrate, filename }),
+      JSON.stringify({ width, height, fps, crf: quality.crf, preset: quality.preset, audioBitrate: quality.audioBitrate, filename, tagMix }),
     );
     startForm.append('audio', audio.file, audio.file.name);
+    if (producerTag && tagMix) startForm.append('tag', producerTag.file, producerTag.file.name);
 
     const startRes = await stageFetch(
       'create export job',

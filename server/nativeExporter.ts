@@ -24,7 +24,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { getFFmpegStatus, spawnCapture } from './ffmpegNative.js';
+import { buildMuxArgs, type MuxInputs, type TagMixConfig } from './audioMix.js';
+import { getFFmpegStatus, probeAudioFormat, spawnCapture } from './ffmpegNative.js';
 import { EXPORTS_DIR, sanitizeWindowsFilename } from './tempStorage.js';
 
 export interface ExportRenderConfig {
@@ -35,6 +36,8 @@ export interface ExportRenderConfig {
   preset: string;
   audioBitrate: string;
   filename: string;
+  /** Present only when a producer tag was uploaded with this render. */
+  tagMix?: TagMixConfig;
 }
 
 export interface EncodeCloseInfo {
@@ -48,6 +51,7 @@ interface ActiveExport {
   videoPath: string;
   finalPath: string;
   audioPath: string | null;
+  tagPath: string | null;
   encodeProcess: ChildProcessWithoutNullStreams | null;
   encodeStderr: string;
   /** Resolves once, whenever the encoder process ends (normally, via error, or via cancel). */
@@ -69,6 +73,7 @@ export function createExportRender(config: ExportRenderConfig): ActiveExport {
     videoPath: join(dir, 'video.mp4'),
     finalPath: join(dir, 'final.mp4'),
     audioPath: null,
+    tagPath: null,
     encodeProcess: null,
     encodeStderr: '',
     encodeClosed: null,
@@ -87,6 +92,11 @@ export function getActiveExport(id: string): ActiveExport | null {
 export function setExportAudioPath(id: string, audioPath: string): void {
   const entry = activeExports.get(id);
   if (entry) entry.audioPath = audioPath;
+}
+
+export function setExportTagPath(id: string, tagPath: string): void {
+  const entry = activeExports.get(id);
+  if (entry) entry.tagPath = tagPath;
 }
 
 /** Kills any in-progress ffmpeg process for this render and marks it cancelled. */
@@ -297,7 +307,7 @@ export interface MuxResult {
   downloadFilename: string | null;
 }
 
-/** Muxes the previously-uploaded original audio into the encoded video track, producing the final MP4. */
+/** Muxes the uploaded beat (mixed with the producer tag, if any) into the encoded video track, producing the final MP4. */
 export async function muxExportAudio(id: string): Promise<MuxResult> {
   const entry = activeExports.get(id);
   if (!entry) return { ok: false, reason: 'unknown render id', finalPath: null, downloadFilename: null };
@@ -311,17 +321,26 @@ export async function muxExportAudio(id: string): Promise<MuxResult> {
     return { ok: false, reason: 'ffmpeg is not available', finalPath: null, downloadFilename: null };
   }
 
-  const args = [
-    '-y',
-    '-i', entry.videoPath,
-    '-i', entry.audioPath,
-    '-c:v', 'copy',
-    '-c:a', 'aac',
-    '-b:a', entry.config.audioBitrate,
-    '-shortest',
-    '-movflags', '+faststart',
-    entry.finalPath,
-  ];
+  let tag: MuxInputs['tag'] = null;
+  if (entry.tagPath && entry.config.tagMix) {
+    const ffprobe = status.ffprobe.command;
+    const beatFormat = ffprobe ? await probeAudioFormat(ffprobe, entry.audioPath) : null;
+    const tagFormat = ffprobe ? await probeAudioFormat(ffprobe, entry.tagPath) : null;
+    if (!beatFormat || !tagFormat) {
+      // Fail rather than quietly deliver an untagged video.
+      const reason = ffprobe ? 'could not read the beat or producer tag audio' : 'ffprobe is not available';
+      return { ok: false, reason, finalPath: null, downloadFilename: null };
+    }
+    tag = { path: entry.tagPath, mix: entry.config.tagMix, beatFormat, tagFormat };
+  }
+
+  const args = buildMuxArgs({
+    videoPath: entry.videoPath,
+    beatPath: entry.audioPath,
+    finalPath: entry.finalPath,
+    audioBitrate: entry.config.audioBitrate,
+    tag,
+  });
   console.info('[export] muxing audio:', status.ffmpeg.command, args.join(' '));
 
   const result = await spawnCapture(status.ffmpeg.command, args, 5 * 60_000);
@@ -338,6 +357,7 @@ export async function muxExportAudio(id: string): Promise<MuxResult> {
   try {
     rmSync(entry.videoPath, { force: true });
     rmSync(entry.audioPath, { force: true });
+    if (entry.tagPath) rmSync(entry.tagPath, { force: true });
   } catch {
     // best-effort
   }

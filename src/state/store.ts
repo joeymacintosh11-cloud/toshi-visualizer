@@ -6,6 +6,8 @@ import type {
   ExportSettings,
   VisualizerPreset,
 } from '../types/visualizer';
+import { DEFAULT_PRODUCER_TAG_SETTINGS, type ProducerTagSettings } from '../audio/producerTag';
+import type { ProducerTagInfo } from '../audio/producerTagLoader';
 import type { PreviewQuality } from '../renderer/qualityTiers';
 import { DEFAULT_EFFECTS, DEFAULT_PRESETS } from '../presets/defaultPresets';
 import { loadCustomPresets } from '../presets/presetStorage';
@@ -43,6 +45,8 @@ export interface BackgroundProxyInfo {
 
 export type BackgroundProxyStatus = 'idle' | 'generating' | 'ready' | 'not-needed' | 'error';
 
+export type ProducerTagStatus = 'loading' | 'ready' | 'missing';
+
 /** Revokes a Blob URL if it's actually a Blob URL (guards against double-revoke / non-blob URLs). */
 function revoke(url: string | undefined): void {
   if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -63,6 +67,9 @@ interface ToshiState {
   backgroundProxyStatus: BackgroundProxyStatus;
   /** Short, UI-displayable reason for the last proxy generation failure, if any. */
   backgroundProxyError: string | null;
+  producerTag: ProducerTagInfo | null;
+  producerTagStatus: ProducerTagStatus;
+  producerTagSettings: ProducerTagSettings;
 
   setBeatInfo: (partial: Partial<BeatInfo>) => void;
   setAudio: (audio: AudioFileInfo | null) => void;
@@ -80,6 +87,9 @@ interface ToshiState {
   setBackgroundProxy: (proxy: BackgroundProxyInfo | null) => void;
   setBackgroundProxyStatus: (status: BackgroundProxyStatus) => void;
   setBackgroundProxyError: (message: string | null) => void;
+  /** null means no tag is available, which leaves everything else working untagged. */
+  setProducerTag: (tag: ProducerTagInfo | null) => void;
+  setProducerTagSettings: (partial: Partial<ProducerTagSettings>) => void;
 }
 
 const defaultBeatInfo: BeatInfo = {
@@ -123,6 +133,9 @@ export const useToshiStore = create<ToshiState>((set) => ({
   backgroundProxy: null,
   backgroundProxyStatus: 'idle',
   backgroundProxyError: null,
+  producerTag: null,
+  producerTagStatus: 'loading',
+  producerTagSettings: DEFAULT_PRODUCER_TAG_SETTINGS,
 
   setBeatInfo: (partial) => set((s) => ({ beatInfo: { ...s.beatInfo, ...partial } })),
   setAudio: (audio) =>
@@ -161,6 +174,9 @@ export const useToshiStore = create<ToshiState>((set) => ({
     }),
   setBackgroundProxyStatus: (backgroundProxyStatus) => set({ backgroundProxyStatus }),
   setBackgroundProxyError: (backgroundProxyError) => set({ backgroundProxyError }),
+  setProducerTag: (producerTag) => set({ producerTag, producerTagStatus: producerTag ? 'ready' : 'missing' }),
+  setProducerTagSettings: (partial) =>
+    set((s) => ({ producerTagSettings: { ...s.producerTagSettings, ...partial } })),
 }));
 
 export function getAllPresets(): VisualizerPreset[] {

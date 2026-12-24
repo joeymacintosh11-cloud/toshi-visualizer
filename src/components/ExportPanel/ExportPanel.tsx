@@ -8,6 +8,7 @@ import type {
 } from '../../types/visualizer';
 import { decodeAudioFile } from '../../audio/audioAnalyzer';
 import { cleanupExportRender, ExportError, exportVisualizerVideo } from '../../export/videoExporter';
+import { resolveTagPlan } from '../../audio/producerTag';
 import { Section } from '../ControlPanel/Section';
 
 const RESOLUTIONS: ExportResolution[] = ['1920x1080', '2560x1440', '3840x2160'];
@@ -24,6 +25,9 @@ export function ExportPanel() {
   const exportSettings = useToshiStore((s) => s.exportSettings);
   const setExportSettings = useToshiStore((s) => s.setExportSettings);
   const logoImage = useToshiStore((s) => s.logoImage);
+  const producerTag = useToshiStore((s) => s.producerTag);
+  const producerTagStatus = useToshiStore((s) => s.producerTagStatus);
+  const producerTagSettings = useToshiStore((s) => s.producerTagSettings);
 
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +37,10 @@ export function ExportPanel() {
   async function handleExport() {
     if (!audio) {
       setError('Upload a beat before exporting.');
+      return;
+    }
+    if (producerTagSettings.enabled && producerTagStatus === 'loading') {
+      setError('The producer tag is still loading. Try again in a moment.');
       return;
     }
     setError(null);
@@ -53,6 +61,8 @@ export function ExportPanel() {
         effects,
         exportSettings,
         logoImage,
+        producerTag,
+        producerTagSettings,
         onProgress: setProgress,
         signal: controller.signal,
       });
@@ -83,6 +93,12 @@ export function ExportPanel() {
   function handleCancel() {
     abortControllerRef.current?.abort();
   }
+
+  const willBeUntagged =
+    producerTagSettings.enabled &&
+    producerTagStatus !== 'loading' &&
+    audio !== null &&
+    (!producerTag || !resolveTagPlan(producerTagSettings, producerTag, audio.durationSec));
 
   const progressPct =
     progress && progress.totalFrames > 0 ? Math.round((progress.currentFrame / progress.totalFrames) * 100) : 0;
@@ -141,6 +157,10 @@ export function ExportPanel() {
           </button>
         )}
       </div>
+
+      {willBeUntagged && (
+        <p className="field-hint">This export won't include a producer tag. Check the Producer Tag section.</p>
+      )}
 
       {error && <p className="field-error">{error}</p>}
 

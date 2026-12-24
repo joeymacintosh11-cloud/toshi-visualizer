@@ -10,15 +10,18 @@ import {
   getActiveExport,
   muxExportAudio,
   setExportAudioPath,
+  setExportTagPath,
   writeExportFrame,
   type ExportRenderConfig,
 } from './nativeExporter.js';
+import { parseTagMix } from './audioMix.js';
 import { getFFmpegStatus } from './ffmpegNative.js';
 import { ensureTempDirs, sanitizeWindowsFilename, SOURCES_DIR } from './tempStorage.js';
 
 ensureTempDirs();
 
-// Audio arrives as part of /export/start's multipart body. It's staged in
+// The beat, and optionally the producer tag as its own file, arrive as part
+// of /export/start's multipart body. They're staged in
 // the shared SOURCES_DIR under a random name first (multer needs a
 // destination before we've parsed the JSON config field that would tell us
 // the render's real directory), then moved into place once the render id
@@ -65,7 +68,9 @@ function parseExportConfig(raw: unknown): ExportRenderConfig | null {
   ) {
     return null;
   }
-  return { width, height, fps, crf, preset, audioBitrate, filename };
+  if (parsed.tagMix === undefined) return { width, height, fps, crf, preset, audioBitrate, filename };
+  const tagMix = parseTagMix(parsed.tagMix);
+  return tagMix && { width, height, fps, crf, preset, audioBitrate, filename, tagMix };
 }
 
 /** Logs connection-level events on a request so a dropped/reset socket shows up in the backend log, not just as silence. */
@@ -102,21 +107,29 @@ exportRouter.get(
 
 exportRouter.post(
   '/export/start',
-  audioUpload.single('audio'),
+  audioUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'tag', maxCount: 1 }]),
   safeHandler(async (req, res) => {
-    const file = req.file;
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+    const file = files.audio?.[0];
+    const tagFile = files.tag?.[0];
+    const discardUploads = () => {
+      for (const upload of [file, tagFile]) {
+        try {
+          if (upload) rmSync(upload.path, { force: true });
+        } catch {
+          // best-effort
+        }
+      }
+    };
     if (!file) {
+      discardUploads();
       res.status(400).json({ error: { reason: 'no audio uploaded', detail: 'expected multipart field "audio"' } });
       return;
     }
 
     const config = parseExportConfig(req.body.config);
-    if (!config) {
-      try {
-        rmSync(file.path, { force: true });
-      } catch {
-        // best-effort
-      }
+    if (!config || Boolean(config.tagMix) !== Boolean(tagFile)) {
+      discardUploads();
       res.status(400).json({ error: { reason: 'invalid export configuration' } });
       return;
     }
@@ -125,6 +138,11 @@ exportRouter.post(
     const audioDestPath = join(entry.dir, `audio${extname(file.originalname) || '.audio'}`);
     renameSync(file.path, audioDestPath);
     setExportAudioPath(entry.id, audioDestPath);
+    if (tagFile) {
+      const tagDestPath = join(entry.dir, `tag${extname(tagFile.originalname) || '.audio'}`);
+      renameSync(tagFile.path, tagDestPath);
+      setExportTagPath(entry.id, tagDestPath);
+    }
 
     console.info('[exportApi] render started:', entry.id, config);
     res.json({ renderId: entry.id });

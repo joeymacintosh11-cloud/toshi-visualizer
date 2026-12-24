@@ -111,6 +111,14 @@ Motion-polish refinements already applied and validated:
 - camera shake uses smooth deterministic value-noise (`smoothNoise01()` in `effectsRenderer.ts`) instead of independent per-frame random jitter — reads as organic drift, not digital vibration. Still fully deterministic (pure function of frame index), so export reproducibility is unaffected.
 - flash/flicker peak intensities were deliberately reduced; high-frequency texture reactivity (grain/scanline modulation) was reduced to stay restrained rather than overwhelming the footage.
 
+## 8b. Producer Tag
+
+- Default file: `local-assets/toshi-producer-tag.mp3`. The GitHub repo is **public**, so this folder and all audio files are gitignored. Never move the tag into `public/`, which is copied into every build. It is served only by `GET /api/producer-tag/default`; if it's missing, the app runs untagged.
+- `src/audio/producerTag.ts` resolves settings into one `TagPlan` (start, interval, count, gain) used by both preview and export. 100% volume raises the tag's peak to -1 dBFS.
+- Preview: `producerTagPlayer.ts` schedules the tag after the analyser, so it never drives the visuals.
+- Export: the tag is uploaded separately and mixed once by ffmpeg at the mux step (`server/audioMix.ts`). With no tag, the mux command is the original one.
+- Tests: `npm test`. Manual checklist: `docs/producer-tag-testing.md`.
+
 ## 9. Presets
 
 `src/presets/defaultPresets.ts` — infrastructure and `localStorage`-backed custom presets (`src/presets/presetStorage.ts`) are stable, untouched by the visual passes.

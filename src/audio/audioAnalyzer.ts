@@ -155,6 +155,12 @@ export async function analyzeAudioBufferDeterministic(
 export class LiveAudioAnalyzer {
   private audioCtx: AudioContext;
   private analyser: AnalyserNode;
+  /**
+   * Final preview bus. Extra layers (the producer tag) connect here, after the
+   * analyser, so they're heard without triggering beat-reactive visuals. The
+   * 0 dBFS threshold leaves the beat alone and only tames sums that would clip.
+   */
+  readonly output: DynamicsCompressorNode;
   private sourceNode: MediaElementAudioSourceNode;
   private dataArray: Uint8Array<ArrayBuffer>;
   private tracker = new TransientTracker();
@@ -171,7 +177,9 @@ export class LiveAudioAnalyzer {
     this.analyser.smoothingTimeConstant = 0; // we apply our own smoothing
     this.sourceNode = this.audioCtx.createMediaElementSource(mediaElement);
     this.sourceNode.connect(this.analyser);
-    this.analyser.connect(this.audioCtx.destination);
+    this.output = new DynamicsCompressorNode(this.audioCtx, { threshold: 0, knee: 0, ratio: 20, attack: 0.001, release: 0.05 });
+    this.analyser.connect(this.output);
+    this.output.connect(this.audioCtx.destination);
     this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
   }
 
@@ -223,6 +231,7 @@ export class LiveAudioAnalyzer {
   dispose(): void {
     this.sourceNode.disconnect();
     this.analyser.disconnect();
+    this.output.disconnect();
     void this.audioCtx.close();
   }
 }
