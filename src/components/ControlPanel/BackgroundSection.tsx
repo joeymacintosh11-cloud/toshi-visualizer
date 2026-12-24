@@ -6,14 +6,14 @@ import { Toggle } from './Toggle';
 
 const FIT_MODES: FitMode[] = ['cover', 'contain', 'crop'];
 
-/** Background video framing, timing, and the "2000s Video Mode" color-grade toggle. */
+/** Background framing, timing (video only), and the "2000s Video Mode" color-grade toggle. */
 export function BackgroundSection() {
   const backgroundSettings = useToshiStore((s) => s.backgroundSettings);
   const background = useToshiStore((s) => s.background);
   const setBackgroundSettings = useToshiStore((s) => s.setBackgroundSettings);
 
   return (
-    <Section title="Background Video" defaultOpen={false}>
+    <Section title="Background" defaultOpen={false}>
       <label className="text-field">
         <span className="text-field__label">Fit Mode</span>
         <select
@@ -49,22 +49,26 @@ export function BackgroundSection() {
         value={backgroundSettings.zoom}
         onChange={(zoom) => setBackgroundSettings({ zoom })}
       />
-      <Slider
-        label="Playback Speed"
-        min={0.25}
-        max={2}
-        value={backgroundSettings.playbackSpeed}
-        onChange={(playbackSpeed) => setBackgroundSettings({ playbackSpeed })}
-      />
-      <Slider
-        label="Start Offset (sec)"
-        min={0}
-        max={background ? Math.max(0, background.durationSec - 1) : 60}
-        step={0.1}
-        value={backgroundSettings.startOffsetSec}
-        formatValue={(v) => `${v.toFixed(1)}s`}
-        onChange={(startOffsetSec) => setBackgroundSettings({ startOffsetSec })}
-      />
+      {!background?.image && (
+        <>
+          <Slider
+            label="Playback Speed"
+            min={0.25}
+            max={2}
+            value={backgroundSettings.playbackSpeed}
+            onChange={(playbackSpeed) => setBackgroundSettings({ playbackSpeed })}
+          />
+          <Slider
+            label="Start Offset (sec)"
+            min={0}
+            max={background ? Math.max(0, background.durationSec - 1) : 60}
+            step={0.1}
+            value={backgroundSettings.startOffsetSec}
+            formatValue={(v) => `${v.toFixed(1)}s`}
+            onChange={(startOffsetSec) => setBackgroundSettings({ startOffsetSec })}
+          />
+        </>
+      )}
 
       <Toggle
         label="2000s Video Mode"

@@ -8,7 +8,9 @@ import type {
 import type { AudioFileInfo, BackgroundFileInfo } from '../state/store';
 import { analyzeAudioBufferDeterministic } from '../audio/audioAnalyzer';
 import { VisualizerEngine } from '../renderer/canvasRenderer';
+import type { BackgroundDrawSource } from '../renderer/backgroundRenderer';
 import { resolveBackgroundTime } from '../renderer/backgroundTiming';
+import { rasterizeImage } from '../utils/media';
 
 export interface ExportParams {
   beatInfo: BeatInfo;
@@ -229,7 +231,12 @@ export async function exportVisualizerVideo(params: ExportParams): Promise<Expor
   const engine = new VisualizerEngine();
 
   let bgVideo: HTMLVideoElement | null = null;
-  if (background) {
+  let stillSource: BackgroundDrawSource | null = null;
+  if (background?.image) {
+    // One fixed source for every frame, sized for the export resolution plus manual zoom.
+    const still = rasterizeImage(background.image.original, width * backgroundSettings.zoom, height * backgroundSettings.zoom);
+    stillSource = { element: still, width: still.width, height: still.height };
+  } else if (background) {
     bgVideo = document.createElement('video');
     bgVideo.src = background.url;
     bgVideo.muted = true;
@@ -270,7 +277,7 @@ export async function exportVisualizerVideo(params: ExportParams): Promise<Expor
       const frameTimeSec = i / fps;
       const audioFrame = analysis.frames[i];
 
-      let backgroundSource = null;
+      let backgroundSource: BackgroundDrawSource | null = stillSource;
       if (bgVideo) {
         const bgTime = resolveBackgroundTime(frameTimeSec, backgroundSettings, bgVideo.duration || 0);
         if (i < 3) console.info(`[export] frame ${i}: bgVideo duration=${bgVideo.duration}, readyState=${bgVideo.readyState}, seeking to ${bgTime}`);

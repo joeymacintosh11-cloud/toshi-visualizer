@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useToshiStore } from '../../state/store';
-import { getAudioDuration, getVideoMeta, formatTime } from '../../utils/media';
+import { getAudioDuration, getVideoMeta, formatTime, isImageFile, loadImage, rasterizeImage } from '../../utils/media';
 import {
   checkExistingProxy,
   checkFFmpegAvailability,
@@ -12,7 +12,11 @@ import {
 import { Section } from './Section';
 import { Toggle } from './Toggle';
 
-/** Beat and background video upload controls, with filename/duration readouts. */
+// Covers the largest preview canvas (1080p) with some headroom for manual zoom.
+const IMAGE_PREVIEW_WIDTH = 2560;
+const IMAGE_PREVIEW_HEIGHT = 1440;
+
+/** Beat and background (video or still image) upload controls, with filename/duration readouts. */
 export function UploadSection() {
   const audio = useToshiStore((s) => s.audio);
   const background = useToshiStore((s) => s.background);
@@ -29,10 +33,10 @@ export function UploadSection() {
   const setBackgroundProxyError = useToshiStore((s) => s.setBackgroundProxyError);
 
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [videoError, setVideoError] = useState<string | null>(null);
+  const [backgroundError, setBackgroundError] = useState<string | null>(null);
   const [ffmpegSetupMessage, setFfmpegSetupMessage] = useState<string | null>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
+  const backgroundInputRef = useRef<HTMLInputElement>(null);
   // Guards against a proxy generation for a since-replaced upload finishing
   // late and overwriting the state for whatever was uploaded after it.
   const proxyRequestIdRef = useRef(0);
@@ -100,11 +104,29 @@ export function UploadSection() {
   }
 
   async function handleBackgroundSelect(file: File | undefined) {
-    setVideoError(null);
+    setBackgroundError(null);
     if (!file) return;
+    const isImage = isImageFile(file);
     const url = URL.createObjectURL(file);
     try {
+      if (isImage) {
+        const original = await loadImage(url);
+        const preview = rasterizeImage(original, IMAGE_PREVIEW_WIDTH, IMAGE_PREVIEW_HEIGHT);
+        proxyRequestIdRef.current++; // drop any proxy still generating for the previous background
+        setBackground({
+          file,
+          url,
+          durationSec: 0,
+          width: original.naturalWidth,
+          height: original.naturalHeight,
+          image: { original, preview },
+        });
+        setBackgroundProxyStatus('not-needed');
+        return;
+      }
+
       const meta = await getVideoMeta(url);
+      proxyRequestIdRef.current++; // drop any proxy still generating for the previous background
       // setBackground also clears any previous proxy and revokes its Blob URL.
       setBackground({ file, url, durationSec: meta.duration, width: meta.width, height: meta.height });
 
@@ -122,7 +144,11 @@ export function UploadSection() {
 
       await runProxyGeneration(file);
     } catch {
-      setVideoError('Could not read this video file. Try a different MP4 or MOV.');
+      setBackgroundError(
+        isImage
+          ? 'Could not read this image. Try a different JPG, PNG or WebP.'
+          : 'Could not read this video file. Try a different MP4 or MOV.',
+      );
       URL.revokeObjectURL(url);
     }
   }
@@ -163,23 +189,23 @@ export function UploadSection() {
 
       <div className="upload-field">
         <div className="upload-field__row">
-          <button type="button" className="btn" onClick={() => videoInputRef.current?.click()}>
+          <button type="button" className="btn" onClick={() => backgroundInputRef.current?.click()}>
             Upload Background
           </button>
           <input
-            ref={videoInputRef}
+            ref={backgroundInputRef}
             type="file"
-            accept="video/mp4,video/quicktime,.mp4,.mov"
+            accept="video/mp4,video/quicktime,image/jpeg,image/png,image/webp,.mp4,.mov,.jpg,.jpeg,.png,.webp"
             hidden
             onChange={(e) => handleBackgroundSelect(e.target.files?.[0])}
           />
           {background && (
             <span className="upload-field__meta">
-              {background.file.name} · {formatTime(background.durationSec)}
+              {background.file.name} · {background.image ? 'Still image' : formatTime(background.durationSec)}
             </span>
           )}
         </div>
-        {videoError && <p className="field-error">{videoError}</p>}
+        {backgroundError && <p className="field-error">{backgroundError}</p>}
 
         {background && (
           <div className="proxy-status">
@@ -205,7 +231,7 @@ export function UploadSection() {
               </>
             )}
 
-            {backgroundProxyStatus === 'not-needed' && (
+            {backgroundProxyStatus === 'not-needed' && !background.image && (
               <p className="proxy-status__line">Preview: Original source</p>
             )}
 
@@ -223,16 +249,20 @@ export function UploadSection() {
           </div>
         )}
 
-        <Toggle
-          label="Loop background if shorter than beat"
-          checked={backgroundSettings.loop}
-          onChange={(loop) => setBackgroundSettings({ loop })}
-        />
-        <Toggle
-          label="Mute original background audio"
-          checked={backgroundSettings.muteOriginalAudio}
-          onChange={(muteOriginalAudio) => setBackgroundSettings({ muteOriginalAudio })}
-        />
+        {!background?.image && (
+          <>
+            <Toggle
+              label="Loop background if shorter than beat"
+              checked={backgroundSettings.loop}
+              onChange={(loop) => setBackgroundSettings({ loop })}
+            />
+            <Toggle
+              label="Mute original background audio"
+              checked={backgroundSettings.muteOriginalAudio}
+              onChange={(muteOriginalAudio) => setBackgroundSettings({ muteOriginalAudio })}
+            />
+          </>
+        )}
       </div>
     </Section>
   );

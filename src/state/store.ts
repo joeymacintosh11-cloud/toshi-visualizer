@@ -19,9 +19,15 @@ export interface AudioFileInfo {
 export interface BackgroundFileInfo {
   file: File;
   url: string;
+  /** 0 for still images. */
   durationSec: number;
   width: number;
   height: number;
+  /**
+   * Set only when the background is a still image. `preview` is a downscaled
+   * copy for the live canvas; export re-rasterizes from `original`.
+   */
+  image?: { original: HTMLImageElement; preview: HTMLCanvasElement };
   /** Populated from ffprobe once a proxy round-trip has happened; absent for skipped (already-lightweight) sources. */
   codec?: string;
   fps?: number;

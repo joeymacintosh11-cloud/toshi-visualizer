@@ -6,7 +6,7 @@ A local, reusable visualizer generator for **Toshi**, a music production / beat-
 
 Core use case:
 - upload a beat (WAV/MP3)
-- upload a cinematic background video (MP4/MOV)
+- upload a cinematic background video (MP4/MOV) or still image (JPG/PNG/WebP)
 - enter beat metadata (title, type-beat line, BPM, key, producer)
 - preview a beat-reactive, branded visualizer live in the browser
 - export a finished, YouTube-ready MP4

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToshiStore } from '../../state/store';
 import { LiveAudioAnalyzer } from '../../audio/audioAnalyzer';
 import { VisualizerEngine } from '../../renderer/canvasRenderer';
+import type { BackgroundDrawSource } from '../../renderer/backgroundRenderer';
 import { resolveBackgroundTime } from '../../renderer/backgroundTiming';
 import { PREVIEW_QUALITY_DIMENSIONS } from '../../renderer/qualityTiers';
 import type { AudioFrameData } from '../../types/visualizer';
@@ -55,7 +56,9 @@ export function usePlaybackEngine() {
   // original — that would defeat the entire point of proxying it, stuttering
   // the preview for however long the transcode takes. The canvas shows a
   // lightweight placeholder instead (see the render loop below).
+  // Still images never touch the video element — the render loop draws them directly.
   const effectiveBackgroundUrl = useMemo(() => {
+    if (background?.image) return null;
     if (backgroundProxy) return backgroundProxy.url;
     if (backgroundProxyStatus === 'generating') return null;
     return background?.url ?? null;
@@ -93,6 +96,8 @@ export function usePlaybackEngine() {
       el.src = effectiveBackgroundUrl;
       if (wasPlaying) void el.play().catch(() => {});
     } else {
+      // Removing src alone doesn't stop playback, so the old clip's audio could keep going.
+      el.pause();
       el.removeAttribute('src');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,14 +155,19 @@ export function usePlaybackEngine() {
 
           const frameIndex = Math.floor(timeSec * 30);
 
+          const still = state.background?.image?.preview;
+          let backgroundSource: BackgroundDrawSource | null = null;
+          if (still) {
+            backgroundSource = { element: still, width: still.width, height: still.height };
+          } else if (videoEl && effectiveBackgroundUrl) {
+            backgroundSource = { element: videoEl, width: videoEl.videoWidth, height: videoEl.videoHeight };
+          }
+
           engine.renderFrame({
             ctx,
             width: canvas.width,
             height: canvas.height,
-            backgroundSource:
-              videoEl && effectiveBackgroundUrl
-                ? { element: videoEl, width: videoEl.videoWidth, height: videoEl.videoHeight }
-                : null,
+            backgroundSource,
             beatInfo: state.beatInfo,
             backgroundSettings: state.backgroundSettings,
             effects: state.effects,
